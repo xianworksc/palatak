@@ -1,10 +1,5 @@
-const crypto = require("node:crypto"),
-  fs = require("fs"),
-  { DatabaseSync } = require("node:sqlite");
-fs.mkdirSync("data", { recursive: true });
-const demo = process.env.DEMO === "1",
-  db = new DatabaseSync(`data/${demo ? "demo" : "cms"}.db`);
-db.exec("create table if not exists state(id integer primary key,json text)");
+const crypto = require("node:crypto");
+const demo = process.env.DEMO === "1";
 const id = () => crypto.randomUUID(),
   hash = (password, salt) =>
     crypto.scryptSync(password, salt, 64).toString("hex");
@@ -23,34 +18,37 @@ function seed(password) {
   let a = users[0];
   a.email = process.env.ADMIN_EMAIL || "admin@example.com";
   a.hash = hash(password, a.id);
-  let media = ["Alpine", "Dunes", "Forest", "Coast", "Sunset", "Peaks"]
+  let media = ["terraces", "coast", "market", "palms"]
     .slice(0, demo ? 6 : 0)
-    .map((name, i) => ({ id: id(), name, url: `/${i}.svg` }));
+    .map((name, i) => ({ id: id(), name, url: `/${name}.jpg` }));
   let posts = media.map((m, i) => ({
     id: id(),
     title: [
-      "A guide to slow travel",
-      "About our studio",
-      "Designing with nature",
-      "The coastal collection",
+      "The living terraces of Batad",
+      "Island hopping in El Nido",
+      "A taste of Guimaras",
+      "The palm roads of Siargao",
       "Finding the perfect light",
       "Beyond the summit",
     ][i],
-    type: ["Post", "Page", "Post", "Page", "Post", "Post"][i],
-    status: [
-      "Published",
-      "Draft",
-      "Published",
-      "In review",
-      "Published",
-      "Draft",
-    ][i],
+    type: ["Nature", "Travel", "Food", "Travel"][i],
+    status: "Published",
     author: users[[1, 0, 2, 3, 1, 0][i]].id,
     image: m.url,
-    body:
-      "A field journal from " +
-      m.name +
-      ". Explore the places, people and ideas behind our work.",
+    body: [
+      `In the mountains of Ifugao, an amphitheater of rice fields wraps around a small village. The terraces change color with the seasons, from mirrored water to brilliant green.
+
+Walk the stone paths with a local guide and listen for water slipping between the walls. These are working farms, tended by families who have shaped this landscape for generations.`,
+      `From the shore of El Nido, the limestone cliffs look almost blue. Up close, a narrow passage between the rocks opens into a clear lagoon.
+
+Choose a small boat, bring a refillable bottle and give the reef plenty of space.`,
+      `There is a particular fragrance to a basket of ripe Guimaras mangoes. At the market, follow the sweet scent to stalls stacked high with golden fruit.
+
+Try one chilled and sliced, then look for the island’s take on mango pizza.`,
+      `Beyond the surf breaks, the road turns inland through a sea of coconut palms. Late afternoon shadows stretch across the bends.
+
+Take the slow route between villages and stop for fresh coconut water along the way.`,
+    ][i],
     time: now - [5, 24, 60, 120, 300, 1440][i] * 60000,
   }));
   return {
@@ -64,9 +62,9 @@ function seed(password) {
     },
     settings: {
       name: "Palatak",
-      color: "#7047eb",
-      description: "Stories from our studio",
-      types: "Post, Page",
+      color: "#116352",
+      description: "Stories from the Philippine islands",
+      types: "Nature, Travel, Food, Culture, Page",
       layout: "Grid",
     },
     activity: posts.map((p) => ({
@@ -77,48 +75,105 @@ function seed(password) {
     })),
   };
 }
-const load = () =>
-    JSON.parse(db.prepare("select json from state").get()?.json || "null"),
-  save = (s) =>
-    db
-      .prepare("insert or replace into state values(1,?)")
-      .run(JSON.stringify(s));
-function initialize(reset) {
-  if (reset) {
-    const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
-    if (demo || !ADMIN_EMAIL || !(ADMIN_PASSWORD?.trim().length >= 12)) {
-      console.error(
-        "Disable demo mode and set ADMIN_EMAIL and ADMIN_PASSWORD (12+ characters).",
-      );
-      process.exit(1);
+// A revision guards read-modify-write operations across overlapping requests.
+let pool, memory;
+async function load() {
+  if (memory) return structuredClone(memory);
+  const [[row]] = await pool.execute(
+    "SELECT payload, revision FROM palatak_workspace WHERE id=1",
+  );
+  return row && { state: JSON.parse(row.payload), revision: row.revision };
+}
+async function save(state, revision) {
+  if (memory) {
+    if (memory.revision === revision) {
+      memory = { state: structuredClone(state), revision: revision + 1 };
+      return;
     }
-    db.exec("BEGIN IMMEDIATE");
-    const state = load();
-    const admin = state?.users.find(
+  } else {
+    const [result] = await pool.execute(
+      "UPDATE palatak_workspace SET payload=?, revision=revision+1 WHERE id=1 AND revision=?",
+      [JSON.stringify(state), revision],
+    );
+    if (result.affectedRows) return;
+  }
+  throw Object.assign(new Error("Workspace changed"), { code: "CONFLICT" });
+}
+async function initialize(mode) {
+  const {
+    DB_HOST,
+    DB_PORT,
+    DB_USER,
+    DB_PASSWORD,
+    DB_NAME,
+    ADMIN_EMAIL,
+    ADMIN_PASSWORD,
+  } = process.env;
+  const reset = mode === "--reset-admin",
+    migrate = mode === "--migrate";
+  if (demo || mode === "test") {
+    if (reset || migrate) throw Error("Disable demo mode first.");
+    memory = { state: seed(demo ? id() : ADMIN_PASSWORD), revision: 0 };
+    return;
+  }
+  if (!DB_USER) throw Error("Configure MySQL in .env using .env.example.");
+  pool = require("mysql2/promise").createPool({
+    host: DB_HOST || "127.0.0.1",
+    port: Number(DB_PORT || 3306),
+    user: DB_USER,
+    password: DB_PASSWORD,
+    database: DB_NAME || "palatak",
+    charset: "utf8mb4",
+    connectionLimit: 5,
+  });
+  await pool.query(
+    "CREATE TABLE IF NOT EXISTS palatak_workspace (id TINYINT PRIMARY KEY, revision INT UNSIGNED NOT NULL DEFAULT 0, payload LONGTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+  );
+  const current = await load();
+  if (migrate && current)
+    throw Error("Migration requires an empty target workspace.");
+  if (current && !reset) return;
+  if (!migrate && !(ADMIN_PASSWORD?.trim().length >= 12))
+    throw Error("Set ADMIN_PASSWORD (12+ characters).");
+  if (reset) {
+    const admin = current?.state.users.find(
       (x) => x.active && x.role === "Admin" && x.email === ADMIN_EMAIL,
     );
-    if (!admin) {
-      db.exec("ROLLBACK");
-      console.error(
-        "No active administrator matches ADMIN_EMAIL. For a new database run npm start first.",
-      );
-      process.exit(1);
-    }
+    if (!admin) throw Error("No matching active administrator.");
     admin.hash = hash(ADMIN_PASSWORD, admin.id);
-    save(state);
-    db.exec("COMMIT");
-    db.close();
-    console.log("Administrator password updated. Run npm start.");
-    process.exit(0);
+    return save(current.state, current.revision);
   }
-  if (!load()) {
-    if (!demo && !(process.env.ADMIN_PASSWORD?.length >= 12)) {
-      console.error(
-        "First start: copy .env.example to .env, set ADMIN_PASSWORD to at least 12 characters, then run npm start again.",
+  let state;
+  if (migrate) {
+    const legacy = new (require("node:sqlite").DatabaseSync)("data/cms.db", {
+      readOnly: true,
+    });
+    try {
+      state = JSON.parse(
+        legacy.prepare("SELECT json FROM state WHERE id=1").get().json,
       );
-      process.exit(1);
+    } finally {
+      legacy.close();
     }
-    save(seed(demo ? id() : process.env.ADMIN_PASSWORD));
+  } else {
+    if (require("fs").existsSync("data/cms.db"))
+      throw Error(
+        "Existing SQLite database found. Run npm run migrate before starting.",
+      );
+    state = seed(ADMIN_PASSWORD);
   }
+  await pool.execute(
+    "INSERT INTO palatak_workspace (id,payload) VALUES (1,?)",
+    [JSON.stringify(state)],
+  );
 }
-module.exports = { initialize, load, save, id, hash, permissions, demo };
+module.exports = {
+  initialize,
+  load,
+  save,
+  id,
+  hash,
+  permissions,
+  demo,
+  close: () => pool?.end(),
+};
