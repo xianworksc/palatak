@@ -9,6 +9,7 @@ test("publishing and role enforcement", async (t) => {
   process.chdir(dir);
   delete process.env.DEMO;
   process.env.ADMIN_PASSWORD = crypto.randomUUID();
+  await require("./models/workspace").initialize("test");
   const server = require("./server").listen(0);
   t.after(() => {
     server.close();

@@ -13,7 +13,7 @@ body {
     14px Inter,
     sans-serif;
   --line: #e6e8ef;
-  --accent: #7047eb;
+  --accent: #116352;
   --muted: #72798b;
 }
 button,
@@ -484,4 +484,18 @@ a {
   th:nth-child(4) {
     display: none;
   }
+}
+aside strong em {
+  background: transparent;
+}
+aside strong,
+.login h2 {
+  font: bold 28px Georgia;
+  color: #124a3d;
+}
+body {
+  background: #f6f7f3;
+}
+.login {
+  border-top: 5px solid #116352;
 }

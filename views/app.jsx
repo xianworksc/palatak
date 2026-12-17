@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Layers,
   LayoutDashboard,
   Files,
   Images,
@@ -303,7 +302,7 @@ function App() {
         </button>
         <strong>
           <em>
-            <Layers />
+            <img src="/mark.svg" width="34" alt="" />
           </em>
           {s.settings.name}
         </strong>

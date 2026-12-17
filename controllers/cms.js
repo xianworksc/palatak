@@ -8,9 +8,9 @@ const {
 } = require("../models/workspace");
 const sessions = new Map();
 const attempts = new Map();
-exports.admin = (q, r) => {
+exports.admin = async (q, r) => {
   r.set("Cache-Control", "no-store");
-  const s = load(),
+  const { state: s, revision } = await load(),
     b = q.body || {},
     token = q.headers.cookie?.match(/(?:^|; )sid=([^;]+)/)?.[1],
     session = sessions.get(token);
@@ -181,12 +181,12 @@ exports.admin = (q, r) => {
     }
     s.activity.unshift({ name: u.name, action, title, time: Date.now() });
     s.activity.length = Math.min(100, s.activity.length);
-    save(s);
+    await save(s, revision);
   }
   r.json({ ...s, demo, me: u.id, users: s.users.map(({ hash, ...x }) => x) });
 };
-exports.published = (q, r) => {
-  let s = load();
+exports.published = async (q, r) => {
+  const { state: s } = await load();
   r.json({
     settings: s.settings,
     posts: s.posts.filter((x) => x.status === "Published"),
