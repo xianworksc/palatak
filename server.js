@@ -1,3 +1,5 @@
+if (require.main === module && require("node:fs").existsSync(".env"))
+  process.loadEnvFile();
 const express = require("express"),
   crypto = require("node:crypto"),
   fs = require("fs"),
@@ -86,8 +88,12 @@ const load = () =>
       .prepare("insert or replace into state values(1,?)")
       .run(JSON.stringify(s));
 if (!load()) {
-  if (!demo && !(process.env.ADMIN_PASSWORD?.length >= 12))
-    throw Error("Set ADMIN_PASSWORD (12+ characters)");
+  if (!demo && !(process.env.ADMIN_PASSWORD?.length >= 12)) {
+    console.error(
+      "First start: copy .env.example to .env, set ADMIN_PASSWORD to at least 12 characters, then run npm start again.",
+    );
+    process.exit(1);
+  }
   save(seed(demo ? id() : process.env.ADMIN_PASSWORD));
 }
 const sessions = new Map();

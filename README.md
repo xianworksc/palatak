@@ -1,5 +1,15 @@
 # Palatak CMS
 
+## First start on Windows (PowerShell)
+
+```powershell
+npm ci
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+Set your email and enter a unique password of at least 12 characters between the quotes. Save the file, then run `npm start` and open http://localhost:3000. The file is ignored by Git. Existing environment variables take precedence. Changing the file does not reset an existing account.
+
 Use Node 22.22+ and `npm ci`. Run `npm test` for the publishing and permissions integration test.
 
 For a private installation, leave DEMO unset, set ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters) via your environment or secret manager and run `npm start`. These variables initialize the first account only. Open port 3000 for administration and `/?site` for public content. Use HTTPS in deployment. Back up `data/cms.db` with SQLite backup tools. Sessions are in memory and expire after eight hours or a restart.
