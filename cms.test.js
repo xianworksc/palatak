@@ -16,6 +16,12 @@ test("publishing and role enforcement", async (t) => {
     fs.rmSync(dir, { recursive: true });
   });
   const base = `http://localhost:${server.address().port}`;
+  const home = await (await fetch(base + "/")).text();
+  assert.match(home, /site\.js/);
+  assert.doesNotMatch(home, /app\.js|xAuth/);
+  const login = await fetch(base + "/palatak/xAuth");
+  assert.match(login.headers.get("x-robots-tag"), /noindex/);
+  assert.match(await login.text(), /app\.js/);
   async function post(body, cookie = "", status = 200) {
     let r = await fetch(base + "/api", {
       method: "POST",
