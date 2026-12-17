@@ -13,6 +13,7 @@ body {
     14px Inter,
     sans-serif;
   --line: #e6e8ef;
+  --accent: #7047eb;
   --muted: #72798b;
 }
 button,
